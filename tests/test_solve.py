@@ -88,6 +88,26 @@ def test_roundtrip(conf_int):
     np.testing.assert_almost_equal(err, 0, decimal=4)
 
 
+@pytest.mark.parametrize("list_arg", [0, 1, 2], ids=["time", "u", "v"])
+def test_solve_accepts_array_like_inputs(list_arg):
+    args = [time, tide, 0.5 * tide]
+    args[list_arg] = args[list_arg].tolist()
+    coef = solve(
+        *args,
+        lat=lat,
+        constit=["M2"],
+        phase="raw",
+        nodal=False,
+        trend=False,
+        conf_int="none",
+        epoch="python",
+    )
+
+    fit = reconstruct(time, coef, epoch="python")
+    np.testing.assert_allclose(fit.u, tide, atol=1e-6)
+    np.testing.assert_allclose(fit.v, 0.5 * tide, atol=1e-6)
+
+
 def test_masked_input():
     """Masked values in time and/or time series."""
 
