@@ -63,6 +63,14 @@ class Bunch(dict):
     def __setattr__(self, name, value):
         self[name] = value
 
+    def __getstate__(self):
+        return self.__dict__
+
+    def __setstate__(self, state):
+        # Restore pickle state without routing hook lookup through __getattr__.
+        if state:
+            self.__dict__.update(state)
+
     def __str__(self):
         return self.formatted()
 
