@@ -145,6 +145,15 @@ def nearestSPD(A):
     return Ahat
 
 
+def _band_covariance(cov, power):
+    # Sine and cosine each have mean square 1/2. The one-sided power
+    # in a frequency bin is therefore half the trace of their covariance.
+    total = np.trace(cov)
+    if total == 0:
+        return np.eye(2) * power
+    return cov * (2 * power / total)
+
+
 def _confidence(
     coef,
     cnstit,
@@ -234,25 +243,21 @@ def _confidence(
             varYv = np.real(G[0, 0] + G[1, 1] - 2 * G[0, 1]) / 2
 
         if opt["linci"]:  # Linearized.
+            cov = varcov_mCw[c] if opt.white else varcov_mCc[c]
+            cov[:] = np.diag(
+                [varXu, varYu, varXv, varYv] if opt.twodim else [varXu, varYu]
+            )
+            if not opt.white:
+                cov[:2, :2] = _band_covariance(cov[:2, :2], Puu[c])
+                varXu, varYu = np.diag(cov[:2, :2])
+                if opt.twodim:
+                    cov[2:, 2:] = _band_covariance(cov[2:, 2:], Pvv[c])
+                    varXv, varYv = np.diag(cov[2:, 2:])
             if not opt["twodim"]:
-                varcov_mCw[c, :, :] = np.diag(np.array([varXu, varYu]))
-                if not opt["white"]:
-                    den = varXu + varYu
-                    varXu = Puu[c] * varXu / den
-                    varYu = Puu[c] * varYu / den
-                    varcov_mCc[c, :, :] = np.diag(np.array([varXu, varYu]))
                 sig1, sig2 = ut_linci(Xu[c], Yu[c], np.sqrt(varXu), np.sqrt(varYu))
                 coef["A_ci"][c] = 1.96 * sig1
                 coef["g_ci"][c] = 1.96 * sig2
             else:
-                varcov_mCw[c, :, :] = np.diag(np.array([varXu, varYu, varXv, varYv]))
-                if not opt["white"]:
-                    den = varXv + varYv
-                    varXv = Pvv[c] * varXv / den
-                    varYv = Pvv[c] * varYv / den
-                    varcov_mCc[c, :, :] = np.diag(
-                        np.array([varXu, varYu, varXv, varYv]),
-                    )
                 with np.errstate(invalid="ignore"):
                     sig1, sig2 = ut_linci(
                         Xu[c] + 1j * Xv[c],
@@ -271,7 +276,7 @@ def _confidence(
             varcov_mCw[c, :2, :2] = Duu
 
             if not opt.white:
-                Duu = Puu[c] * Duu / np.trace(Duu)
+                Duu = _band_covariance(Duu, Puu[c])
                 varcov_mCc[c, :2, :2] = Duu
 
             if not opt.twodim:
@@ -303,7 +308,7 @@ def _confidence(
                 varcov_mCw[c, 2:, 2:] = Dvv
 
                 if not opt.white:
-                    Dvv = Pvv[c] * Dvv / np.trace(Dvv)
+                    Dvv = _band_covariance(Dvv, Pvv[c])
                     varcov_mCc[c, 2:, 2:] = Dvv
                 covXuXv = np.imag(-H[0, 0] - H[0, 1] - H[1, 0] - H[1, 1]) / 2
                 covXuYv = np.real(G[0, 0] - G[1, 1]) / 2
@@ -314,13 +319,10 @@ def _confidence(
                 varcov_mCw[c, 2:, :2] = Duv.T
 
                 if not opt.white:
-                    if np.abs(Duv).sum() > 0:
-                        Duv = Puv[c] * Duv / np.abs(Duv).sum()
-                        varcov_mCc[c, :2, 2:] = Duv
-                        varcov_mCc[c, 2:, :2] = Duv.T
-                    else:
-                        varcov_mCc[c, :2, 2:] = 0
-                        varcov_mCc[c, 2:, :2] = 0
+                    # The same trace relation holds for the signed co-spectrum.
+                    Duv = _band_covariance(Duv, Puv[c])
+                    varcov_mCc[c, :2, 2:] = Duv
+                    varcov_mCc[c, 2:, :2] = Duv.T
 
                     varcov_mCc[c] = nearestSPD(varcov_mCc[c])
                     mCall = np.random.multivariate_normal(
